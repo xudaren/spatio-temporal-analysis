@@ -4,10 +4,12 @@
 
 检查内容:
 - 草稿或报告的字数是否落在写作指南区间
-- 报告是否含必备章节与元信息行
+- 报告是否含必备章节、元信息行，且 H2 顺序正确
 - 来源清单是否有 URL 与访问时间
 - 是否出现写作指南列出的套话
-- 传入项目目录时，额外检查 meta.json、sources/、drafts/、output/
+- 空间维度草稿开头是否写明场景 A/B/C 判定
+- 传入项目目录时，额外检查 meta.json、sources/、drafts/、output/，
+  以及 collection-review.md 的三个 H2
 
 用法:
     python check_report.py <草稿文件|报告文件|项目目录>
@@ -63,6 +65,8 @@ PLACEHOLDER_MARKERS = ("TODO", "TBD")
 SOURCE_DIMS = ("temporal", "spatial", "debate")
 SOURCE_MIN_URLS = {"temporal": 5, "spatial": 5, "debate": 2}
 META_KEYS = ("研究时间", "所属领域", "研究对象类型")
+REVIEW_SECTION_KEYS = ("时间线连续性", "竞品覆盖", "来源可靠性")
+SCENARIO_RE = re.compile(r"场景\s*[ABC]|[ABC]\s*场景")
 URL_RE = re.compile(r"https?://[^\s)\]>]+")
 DATE_RE = re.compile(r"\d{4}[-/年.]\d{1,2}(?:[-/月.]\d{1,2}日?)?")
 CJK_RE = re.compile(r"[㐀-䶿一-鿿]")
@@ -175,6 +179,8 @@ def check_draft(path, kind, report):
         report.warn(f"{label}草稿有 {len(h1s)} 个一级标题，建议只保留一个")
     low, high, _ = DRAFT_RANGES[kind]
     check_range(f"{label}草稿", count_words(text), low, high, report)
+    if kind == "spatial" and not SCENARIO_RE.search("\n".join(lines[:20])):
+        report.warn("空间维度草稿开头未写明场景 A/B/C 判定")
     check_banned(text, report)
     check_placeholders(text, report)
 
@@ -212,6 +218,21 @@ def check_report_file(path, report):
         section_bodies[keyword] = body
         if not body.strip():
             report.error(f"「{label}」章节为空")
+
+    section_positions = []
+    for keyword, _ in REPORT_SECTIONS:
+        position = next(
+            (index for index, (title, _) in enumerate(sections) if keyword in title),
+            None,
+        )
+        if position is not None:
+            section_positions.append(position)
+    if len(section_positions) == len(REPORT_SECTIONS):
+        if section_positions != sorted(section_positions):
+            report.error(
+                "报告 H2 顺序错误，应为："
+                + " → ".join(label for _, label in REPORT_SECTIONS)
+            )
 
     for keyword, (low, high, label) in (
         ("时间维度", DRAFT_RANGES["temporal"]),
@@ -294,16 +315,41 @@ def check_project_dir(project_dir, report):
     review = drafts_dir / "collection-review.md"
     if not review.is_file():
         report.warn("缺少 drafts/collection-review.md（采集充分性结论）")
+    else:
+        try:
+            review_text = read_text(review)
+            review_headings = [
+                title
+                for level, title, _ in parse_headings(review_text.splitlines())
+                if level == 2
+            ]
+            missing_review = [
+                key
+                for key in REVIEW_SECTION_KEYS
+                if not any(key in title for title in review_headings)
+            ]
+            if missing_review:
+                report.warn(
+                    "drafts/collection-review.md 缺少 H2："
+                    + "、".join(missing_review)
+                )
+        except OSError as exc:
+            report.warn(f"无法读取 drafts/collection-review.md：{exc}")
     for kind, (low, high, label) in DRAFT_RANGES.items():
         path = drafts_dir / f"{kind}.md"
         if not path.is_file():
             report.warn(f"缺少分章草稿 drafts/{kind}.md")
             continue
         try:
-            words = count_words(read_text(path))
+            text = read_text(path)
         except OSError as exc:
             report.warn(f"无法读取 drafts/{kind}.md：{exc}")
             continue
+        words = count_words(text)
+        if kind == "spatial" and not SCENARIO_RE.search(
+            "\n".join(text.splitlines()[:20])
+        ):
+            report.warn("drafts/spatial.md 开头未写明场景 A/B/C 判定")
         if words < low or words > high:
             report.warn(f"{label}草稿 {words} 字，超出 {low}-{high} 字区间")
 
