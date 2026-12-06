@@ -4,12 +4,12 @@
 
 检查内容:
 - 草稿或报告的字数是否落在写作指南区间
-- 报告是否含必备章节、元信息行，且 H2 顺序正确
+- 报告是否含必备章节、元信息行，H2 顺序正确且无结构外 H2
 - 来源清单是否有 URL 与访问时间
 - 是否出现写作指南列出的套话
 - 空间维度草稿开头是否写明场景 A/B/C 判定
 - 传入项目目录时，额外检查 meta.json、sources/、drafts/、output/，
-  以及 collection-review.md 的三个 H2
+  采集稿文件头字段值、collection-review.md 的三个 H2 及其正文
 
 用法:
     python check_report.py <草稿文件|报告文件|项目目录>
@@ -234,6 +234,16 @@ def check_report_file(path, report):
                 + " → ".join(label for _, label in REPORT_SECTIONS)
             )
 
+    extra_sections = [
+        title
+        for title, _ in sections
+        if not any(keyword in title for keyword, _ in REPORT_SECTIONS)
+    ]
+    if extra_sections:
+        report.error(
+            "报告存在固定结构之外的 H2：" + "、".join(extra_sections)
+        )
+
     for keyword, (low, high, label) in (
         ("时间维度", DRAFT_RANGES["temporal"]),
         ("空间维度", DRAFT_RANGES["spatial"]),
@@ -299,7 +309,37 @@ def check_project_dir(project_dir, report):
         for field in ("dimension", "collected_at", "sources_count"):
             if not re.search(r"^%s\s*:" % field, head_text, re.MULTILINE):
                 report.error(f"sources/{dim}.md 文件头缺少 {field} 字段")
-        url_count = len(URL_RE.findall(text))
+        dimension_match = re.search(
+            r"^dimension\s*:\s*(.*?)\s*$", head_text, re.MULTILINE
+        )
+        if dimension_match:
+            dimension_value = dimension_match.group(1).strip()
+            if dimension_value != dim:
+                report.error(
+                    f"sources/{dim}.md 的 dimension 值为 "
+                    f"{dimension_value!r}，应为 {dim!r}"
+                )
+        collected_match = re.search(
+            r"^collected_at\s*:\s*(.*?)\s*$", head_text, re.MULTILINE
+        )
+        if collected_match:
+            collected_value = collected_match.group(1).strip()
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", collected_value):
+                report.error(
+                    f"sources/{dim}.md 的 collected_at 不是 YYYY-MM-DD："
+                    f"{collected_value!r}"
+                )
+        count_match = re.search(
+            r"^sources_count\s*:\s*(.*?)\s*$", head_text, re.MULTILINE
+        )
+        if count_match:
+            count_value = count_match.group(1).strip()
+            if not count_value.isdigit():
+                report.error(
+                    f"sources/{dim}.md 的 sources_count 不是整数："
+                    f"{count_value!r}"
+                )
+        url_count = len(set(URL_RE.findall(text)))
         minimum = SOURCE_MIN_URLS[dim]
         if url_count < minimum:
             if dim == "debate" and "暂缺" in text:
@@ -318,11 +358,8 @@ def check_project_dir(project_dir, report):
     else:
         try:
             review_text = read_text(review)
-            review_headings = [
-                title
-                for level, title, _ in parse_headings(review_text.splitlines())
-                if level == 2
-            ]
+            review_sections = h2_sections(review_text.splitlines())
+            review_headings = [title for title, _ in review_sections]
             missing_review = [
                 key
                 for key in REVIEW_SECTION_KEYS
@@ -333,6 +370,25 @@ def check_project_dir(project_dir, report):
                     "drafts/collection-review.md 缺少 H2："
                     + "、".join(missing_review)
                 )
+            for key in REVIEW_SECTION_KEYS:
+                body = next(
+                    (body for title, body in review_sections if key in title),
+                    None,
+                )
+                if body is None:
+                    continue
+                body = body.strip()
+                if len(body) < 10:
+                    report.warn(
+                        f"drafts/collection-review.md 的「{key}」正文过短"
+                    )
+                elif not any(
+                    marker in body for marker in ("结论", "依据", "补搜")
+                ):
+                    report.warn(
+                        f"drafts/collection-review.md 的「{key}」"
+                        "未写明结论、依据或补搜动作"
+                    )
         except OSError as exc:
             report.warn(f"无法读取 drafts/collection-review.md：{exc}")
     for kind, (low, high, label) in DRAFT_RANGES.items():

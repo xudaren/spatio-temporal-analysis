@@ -11,7 +11,8 @@
 
 未指定 --workspace 时，默认工作目录为执行脚本时的当前工作目录（即
 Agent 当前工作目录）；不要把 cwd 切到技能目录，否则项目会建在技能目录下。
-可用环境变量 SPATIO_RESEARCH_DIR 覆盖默认值。
+可用环境变量 SPATIO_RESEARCH_DIR 覆盖默认值。目录已存在时自动追加 -1、-2，
+不覆盖既有项目。
 
 退出码:
     0  成功
@@ -67,15 +68,21 @@ def create_project(topic, workspace=None):
     workspace = os.path.expanduser(workspace) if workspace else get_default_workspace()
     os.makedirs(workspace, exist_ok=True)
 
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    project_dir = os.path.join(workspace, f"{sanitize_topic(topic)}-{timestamp}")
+    now = datetime.now()
+    timestamp = now.strftime("%Y%m%d-%H%M%S")
+    base_dir = os.path.join(workspace, f"{sanitize_topic(topic)}-{timestamp}")
+    project_dir = base_dir
+    suffix = 1
+    while os.path.exists(project_dir):
+        project_dir = f"{base_dir}-{suffix}"
+        suffix += 1
 
     for subdir in ("sources", "drafts", "output"):
         os.makedirs(os.path.join(project_dir, subdir), exist_ok=True)
 
     meta = {
         "topic": topic,
-        "created": datetime.now().isoformat(),
+        "created": now.isoformat(),
         "status": "pending",  # pending | collecting | writing | completed
         "sources": {
             dim: {"exists": False, "lines": 0, "sources_count": 0}
