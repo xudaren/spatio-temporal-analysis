@@ -11,7 +11,7 @@
 
 ## 目录
 
-- `SKILL.md`：技能定义、九步流程、约束与规则
+- `SKILL.md`：技能定义、九个关键任务的 P→D→C→A 流程、约束与规则
 - `references/schema.json`：时间、空间、争议三个维度的采集与对比结构
 - `references/采集提示词.md`：三类采集子 Agent 的简报模板与串行回退
 - `references/写作指南.md`：文风、篇幅、场景判定、报告结构与合并规则
